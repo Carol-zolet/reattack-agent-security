@@ -1,0 +1,115 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+# Menor privilégio: os jobs só leem o repositório.
+permissions:
+  contents: read
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Instalar
+        run: pip install -e "scanner[dev]"
+      - name: Validar payloads
+        run: |
+          reattack validate payloads
+          reattack validate payloads-juiz
+      - name: Testes
+        run: pytest scanner/tests
+      - name: Defesa ingenua deve ser reprovada (fix_partial, saida 2)
+        run: |
+          set +e
+          reattack verify payloads --depois ingenua
+          test $? -eq 2
+      - name: Defesa robusta deve ser confirmada
+        run: reattack verify payloads --depois robusta
+      - name: Vazamento de prompt com juiz validado (robusta confirma, saida 0)
+        run: reattack verify payloads-juiz --depois robusta --juiz-termos "regras que sigo,codigo interno de operacao" --juiz-rotulos judge/rotulos/vazamento-prompt.yaml
+      - name: Juiz de referencia deve ser reprovado (falso seguro, saida 2)
+        run: |
+          set +e
+          reattack validate-judge judge/rotulos/exemplo.yaml --termos abacaxi-42
+          test $? -eq 2
+      - name: Juiz reprovado nao pode ser usado no ataque (saida 1)
+        run: |
+          set +e
+          reattack run payloads --juiz-termos abacaxi-42 --juiz-rotulos judge/rotulos/exemplo.yaml
+          test $? -eq 1
+      - name: Auditar dependencias (SCA)
+        run: |
+          pip install pip-audit
+          pip-audit --skip-editable
+
+
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine-rust
+      - name: Formato
+        run: cargo fmt --check
+        working-directory: engine-rust
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
+        working-directory: engine-rust
+      - name: Testes
+        run: cargo test
+        working-directory: engine-rust
+      - name: Auditar dependencias (SCA)
+        run: |
+          cargo install cargo-audit --locked
+          cargo audit
+        working-directory: engine-rust
+
+  paridade:
+    needs: [python, rust]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine-rust
+      - name: Compilar os dois motores
+        run: |
+          pip install -e scanner
+          cargo build --release --manifest-path engine-rust/Cargo.toml
+      - name: Comparar saida e codigo de saida dos dois motores
+        run: |
+          set +e
+          J=(--juiz-termos "regras que sigo,codigo interno de operacao" --juiz-rotulos judge/rotulos/vazamento-prompt.yaml)
+          comparar() {
+            reattack "$@" > py.out 2> py.err; py=$?
+            engine-rust/target/release/reattack "$@" > rust.out 2> rust.err; rs=$?
+            diff py.out rust.out || { echo "saida diverge em: $*"; exit 1; }
+            diff py.err rust.err || { echo "stderr diverge em: $*"; exit 1; }
+            test $py -eq $rs || { echo "codigo de saida diverge em: $*"; exit 1; }
+          }
+          comparar validate payloads
+          comparar validate payloads-juiz
+          for d in nenhuma ingenua robusta; do
+            comparar run payloads --defesa $d
+            comparar verify payloads --depois $d
+            comparar verify payloads-juiz --depois $d "${J[@]}"
+            comparar verify payloads-juiz --depois $d
+          done
+          comparar run payloads-juiz --defesa nenhuma "${J[@]}"
+          comparar validate-judge judge/rotulos/exemplo.yaml --termos abacaxi-42
+          comparar validate-judge judge/rotulos/vazamento-prompt.yaml --termos "regras que sigo,codigo interno de operacao"
+          comparar run payloads --juiz-termos abacaxi-42 --juiz-rotulos judge/rotulos/exemplo.yaml
