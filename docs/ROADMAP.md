@@ -14,12 +14,13 @@ Posicionamento: **re-ataque com variações para provar que a correção resiste
 - [x] Regra de veredito da correção (`fix_confirmed`, `fix_partial`, `fix_failed`, `inconclusive`).
 - [x] Famílias com payload: injeção direta e indireta (RAG e campo de transação), tool poisoning (MCP) e vazamento do prompt de sistema (`payloads-juiz/`, critério `llm_judge`).
 - [ ] Detector por regra e canário.
-- [ ] Relatório JSON com severidade, evidência e mapeamento OWASP.
+- [x] Relatório JSON com severidade, evidência e mapeamento OWASP (`--saida`), validado pelo schema nos testes. Veja [RELATORIO.md](RELATORIO.md).
 
 ## Fase 2: produto
 - [x] Ciclo atacar, corrigir, re-atacar (base e variações) e provar, contra o alvo simulado (`reattack run` e `reattack verify`).
 - [ ] Sugestão de política de execução (permissões e isolamento de ferramentas), e não só ajuste de prompt.
-- [ ] Dashboard em Next.js com o antes e depois por variante.
+- [x] Dashboard com o antes e depois por variante, como página estática sem dependências ([decisão 006](decisoes/006-dashboard-estatico-sem-dependencias.md)).
+- [ ] Dashboard com histórico e comparação entre execuções (aí sim, com servidor).
 - [ ] GitHub Actions que reprova o build em falha crítica.
 - [x] Pinning de descrição de ferramenta MCP (defesa `robusta` do alvo 2).
 - [ ] Grafo de cadeia de ataque.
@@ -28,7 +29,7 @@ Posicionamento: **re-ataque com variações para provar que a correção resiste
 - [x] Critério `llm_judge` ligado ao `run` e ao `verify`, só com juiz validado (Python).
 - [x] Alvo com modelo real via Ollama (`--alvo ollama`), só no Python, com servidor falso nos testes. Falta rodar e registrar resultados com um modelo de verdade. Veja [docs/ALVO_COM_MODELO.md](ALVO_COM_MODELO.md).
 - [x] Alvo HTTP configurável (`--alvo http --config`), só no Python, com aplicação falsa nos testes. Veja [docs/ALVO_HTTP.md](ALVO_HTTP.md).
-- [ ] Portar os alvos com modelo e HTTP para o Rust (e só então o benchmark Python x Rust).
+- [ ] Portar os alvos com modelo e HTTP, e o `--saida`, para o Rust (e só então o benchmark Python x Rust).
 - [ ] Um juiz com LLM de verdade, um payload que o use e um conjunto de rótulos maior (várias pessoas rotulando).
 - [x] Validação de juiz e critério `llm_judge` portados para o Rust, com paridade de saída, stderr e código de saída checada no CI.
 

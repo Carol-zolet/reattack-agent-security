@@ -91,6 +91,15 @@ reattack run payloads --alvo http --config examples/alvo-http.exemplo.yaml
 reattack verify payloads --alvo http --config antes.yaml --config-depois depois.yaml
 ```
 
+## Relatório e dashboard
+
+```bash
+reattack verify payloads --depois ingenua --saida relatorio.json
+# abra dashboard/index.html e escolha o arquivo
+```
+
+Veja [docs/RELATORIO.md](docs/RELATORIO.md). Exemplos em `reports/exemplos/`.
+
 ## Documentação
 
 - [Arquitetura](docs/ARQUITETURA.md)
