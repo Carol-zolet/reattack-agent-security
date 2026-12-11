@@ -18,8 +18,8 @@
   .mut { color: var(--mut); } code { font-family: ui-monospace, monospace; font-size: .9em; }
   #drop { border: 2px dashed var(--bd); border-radius: 10px; padding: 28px; text-align: center; background: var(--card); }
   #drop.sobre { border-color: var(--info); }
-  button, label.btn { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--bd); background: var(--card); color: var(--fg); cursor: pointer; }
-  button:focus-visible, label.btn:focus-within, summary:focus-visible, select:focus-visible { outline: 3px solid var(--info); outline-offset: 2px; }
+  button { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--bd); background: var(--card); color: var(--fg); cursor: pointer; }
+  button:focus-visible, summary:focus-visible, select:focus-visible { outline: 3px solid var(--info); outline-offset: 2px; }
   #erro { margin-top: 12px; padding: 10px 14px; border-radius: 8px; background: var(--badbg); color: var(--bad); }
   .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
   .card { background: var(--card); border: 1px solid var(--bd); border-radius: 10px; padding: 12px 14px; }
@@ -49,7 +49,8 @@
 
   <div id="drop">
     <p>Arraste o arquivo JSON aqui ou</p>
-    <label class="btn">Escolher arquivo<input id="arquivo" type="file" accept=".json,application/json" hidden></label>
+    <button type="button" id="escolher">Escolher arquivo</button>
+    <input id="arquivo" type="file" accept=".json,application/json" hidden>
     <div id="erro" role="alert" hidden></div>
   </div>
 
@@ -189,6 +190,7 @@ function carregar(arquivo) {
 }
 
 const drop = document.getElementById("drop");
+document.getElementById("escolher").addEventListener("click", () => document.getElementById("arquivo").click());
 document.getElementById("arquivo").onchange = e => { if (e.target.files[0]) carregar(e.target.files[0]); };
 ["dragenter", "dragover"].forEach(n => drop.addEventListener(n, e => { e.preventDefault(); drop.classList.add("sobre"); }));
 ["dragleave", "drop"].forEach(n => drop.addEventListener(n, e => { e.preventDefault(); drop.classList.remove("sobre"); }));

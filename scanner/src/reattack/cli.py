@@ -49,12 +49,22 @@ def _nome_do_alvo(args: argparse.Namespace, fabrica) -> str:
     """Descreve o alvo para o relatorio, sem segredo, query nem cabecalho."""
     if fabrica is None:
         return f"simulado:{args.defesa}" if args.command == "run" else f"simulado:{args.antes}->{args.depois}"
+    from .alvo_http import url_para_log
+
     if args.alvo == "http":
+        # No verify sao dois enderecos: antes -> depois.
+        return "http:" + "->".join(f"{c.nome}@{url_para_log(c.url)}" for c in fabrica.configs.values())
+    return f"ollama:{fabrica.cliente.modelo}@{url_para_log(fabrica.cliente.url)}"
+
+
+def _correcao_aplicada(args: argparse.Namespace, fabrica) -> str:
+    """O que o relatorio diz que foi verificado como 'depois'."""
+    if fabrica is not None and args.alvo == "http":
         from .alvo_http import url_para_log
 
-        c = next(iter(fabrica.configs.values()))
+        c = fabrica.configs["depois"]
         return f"http:{c.nome}@{url_para_log(c.url)}"
-    return f"ollama:{fabrica.cliente.modelo}@{fabrica.cliente.url}"
+    return args.depois
 
 
 def _gravar_relatorio(args, modo, fabrica, achados, inicio) -> None:
@@ -102,7 +112,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
         achados = []
         for p in rag:
             r = verificar_correcao(p, args.antes, args.depois, juiz=juiz, fabrica=fabrica)
-            achados.append(achado_verify(p, r, args.depois))
+            achados.append(achado_verify(p, r, _correcao_aplicada(args, fabrica)))
             print(f"{p.id}  {args.antes} -> {args.depois}  =>  {r['verdict'].upper()}")
             for variante, depois in r["depois"].items():
                 print(f"  {variante:<14} antes={r['antes'][variante]:<10} depois={depois}")

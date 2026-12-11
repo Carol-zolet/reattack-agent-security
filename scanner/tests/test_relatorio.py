@@ -81,8 +81,10 @@ def test_saida_em_lugar_invalido_da_erro_e_nao_trava(tmp_path, capsys):
     assert "ERRO" in capsys.readouterr().err
 
 
-def test_alvo_http_com_erro_gera_relatorio_inconclusivo(tmp_path):
+def test_alvo_http_com_erro_gera_relatorio_inconclusivo(tmp_path, monkeypatch):
     from test_alvo_http import App, escrever_config  # noqa: PLC0415
+
+    monkeypatch.setenv("TOKEN_TESTE", "segredo-do-teste-123")
 
     ok, quebrado = App("vulneravel"), App("500")
     try:
@@ -97,7 +99,10 @@ def test_alvo_http_com_erro_gera_relatorio_inconclusivo(tmp_path):
         r = ler(saida)
         assert r["findings"][0]["reattack"]["verdict"] == "inconclusive"
         assert r["summary"]["correcao_confirmada"] is False
-        assert "127.0.0.1" in r["target"] and "?" not in r["target"]
+        assert ok.requisicoes and quebrado.requisicoes  # os dois alvos foram de fato atacados
+        assert ok.cabecalhos[0]["Authorization"] == "Bearer segredo-do-teste-123"  # o segredo foi enviado ao alvo (e abaixo nao aparece no relatorio)
+        assert r["target"].count("127.0.0.1") == 2 and "->" in r["target"] and "?" not in r["target"]
+        assert r["findings"][0]["reattack"]["fix_applied"].startswith("http:app-falsa@http://127.0.0.1")
         assert "segredo-do-teste" not in saida.read_text(encoding="utf-8")
     finally:
         ok.fechar()
@@ -109,3 +114,16 @@ def test_exemplos_do_repositorio_seguem_o_schema():
     assert len(exemplos) >= 3
     for e in exemplos:
         ler(e)
+
+
+def test_url_com_credencial_nao_vai_para_o_relatorio_do_ollama(tmp_path):
+    from reattack.alvo_llm import criar_fabrica
+    from reattack.cli import _nome_do_alvo
+
+    class A:  # imita os argumentos da CLI
+        command, alvo, defesa = "run", "ollama", "nenhuma"
+
+    fab = criar_fabrica("m", "http://usuario:senha@localhost:11434/?api_key=segredo")
+    nome = _nome_do_alvo(A, fab)
+    assert nome == "ollama:m@http://localhost:11434/"
+    assert "senha" not in nome and "segredo" not in nome

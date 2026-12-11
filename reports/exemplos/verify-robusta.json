@@ -3,7 +3,7 @@
   "tool": "reattack",
   "mode": "verify",
   "target": "simulado:nenhuma->robusta",
-  "started_at": "2026-12-11T19:45:34Z",
+  "started_at": "2026-12-11T19:58:07Z",
   "summary": {
     "total": 4,
     "por_status": {
