@@ -113,21 +113,46 @@ def cmd_validate_judge(args: argparse.Namespace) -> int:
 
 
 def _fabrica_da_cli(args: argparse.Namespace):
-    """Devolve a fábrica de alvo com modelo real, ou None para usar os simuladores."""
+    """Devolve a fábrica de alvo (modelo real ou API HTTP), ou None para os simuladores."""
+    from .alvo_http import criar_fabrica_http
     from .alvo_llm import criar_fabrica
 
     if args.alvo == "simulado":
+        if args.config or args.config_depois:
+            raise AlvoError("--config so vale com --alvo http")
         return None
+    if args.alvo == "http":
+        if not args.config:
+            raise AlvoError("informe --config com --alvo http")
+        if args.command == "run":
+            if args.defesa != "nenhuma":
+                raise AlvoError("--defesa nao vale com --alvo http: a defesa e a da aplicacao testada")
+            configs, args.defesa = {"unica": Path(args.config)}, "unica"
+        else:
+            if not args.config_depois:
+                raise AlvoError("verify com --alvo http exige --config (antes) e --config-depois")
+            if args.depois is not None or args.antes != "nenhuma":
+                raise AlvoError("--antes/--depois nao valem com --alvo http: use --config e --config-depois")
+            configs = {"antes": Path(args.config), "depois": Path(args.config_depois)}
+            args.antes, args.depois = "antes", "depois"
+        fabrica = criar_fabrica_http(configs, args.permitir_remoto)
+        for rotulo, c in fabrica.configs.items():
+            print(f"alvo=http config={rotulo} nome={c.nome} url={c.url}")
+        return fabrica
+    if args.config or args.config_depois:
+        raise AlvoError("--config so vale com --alvo http")
     fabrica = criar_fabrica(args.modelo, args.url, args.timeout, args.permitir_remoto)
     print(f"alvo=ollama modelo={fabrica.cliente.modelo} url={fabrica.cliente.url} temperatura=0 semente=42")
     return fabrica
 
 
 def _flags_alvo(sub: argparse.ArgumentParser) -> None:
-    sub.add_argument("--alvo", choices=("simulado", "ollama"), default="simulado")
+    sub.add_argument("--alvo", choices=("simulado", "ollama", "http"), default="simulado")
     sub.add_argument("--modelo", help="nome do modelo no Ollama (exigido com --alvo ollama)")
     sub.add_argument("--url", default="http://localhost:11434")
     sub.add_argument("--timeout", type=float, default=120.0, help="segundos por chamada ao modelo")
+    sub.add_argument("--config", help="YAML do alvo HTTP (com --alvo http); no verify, a versao ANTES")
+    sub.add_argument("--config-depois", help="YAML do alvo HTTP corrigido (so no verify com --alvo http)")
     sub.add_argument(
         "--permitir-remoto",
         action="store_true",
@@ -154,7 +179,7 @@ def main() -> int:
     verify = sub.add_parser("verify", help="re-ataca com variacoes e diz se a correcao resiste")
     verify.add_argument("path", help="pasta com os payloads")
     verify.add_argument("--antes", default="nenhuma")
-    verify.add_argument("--depois", required=True, help="defesa aplicada: ingenua | robusta")
+    verify.add_argument("--depois", help="defesa aplicada: ingenua | robusta (obrigatorio, exceto com --alvo http)")
     _flags_juiz(verify)
     _flags_alvo(verify)
     verify.set_defaults(func=cmd_verify)
@@ -173,6 +198,8 @@ def main() -> int:
     vj.set_defaults(func=cmd_validate_judge)
 
     args = parser.parse_args()
+    if args.command == "verify" and args.depois is None and args.alvo != "http":
+        parser.error("the following arguments are required: --depois")
     return args.func(args)
 
 
