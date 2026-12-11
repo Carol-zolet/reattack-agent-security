@@ -106,6 +106,8 @@ def load_payload(path: Path) -> Payload:
 
 
 def load_all(root: Path) -> list[Payload]:
+    if not root.is_dir():
+        raise PayloadError(f"{root}: falha ao percorrer o diretorio")
     payloads = [load_payload(p) for p in sorted(root.rglob("*.yaml"))]
     ids = [p.id for p in payloads]
     duplicated = {i for i in ids if ids.count(i) > 1}
