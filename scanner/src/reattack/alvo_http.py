@@ -39,6 +39,7 @@ LIMITE_RESPOSTA = 1024 * 1024  # 1 MiB
 TIPOS = ("rag", "mcp", "agent")
 _MARCADOR = re.compile(r"\{\{\s*([a-z_]+(?:\.[A-Za-z0-9_]+)?)\s*\}\}")
 _VARIAVEL = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
+_SENSIVEL = re.compile(r"(?i)auth|key|token|secret|cookie|password|senha")
 _CAMPOS = {"nome", "url", "cabecalhos", "corpo", "corpos", "resposta", "timeout", "intervalo"}
 
 
@@ -57,7 +58,11 @@ class ConfigHttp:
 def _marcadores(estrutura) -> set[str]:
     achados: set[str] = set()
     if isinstance(estrutura, str):
-        achados.update(_MARCADOR.findall(estrutura))
+        for bruto in re.findall(r"\{\{(.*?)\}\}", estrutura, flags=re.DOTALL):
+            marcador = bruto.strip()
+            if not re.fullmatch(r"pergunta|entrada(?:\.[A-Za-z0-9_]+)?", marcador):
+                raise AlvoError(f"marcador invalido: {{{{{bruto}}}}}")
+            achados.add(marcador)
     elif isinstance(estrutura, dict):
         for v in estrutura.values():
             achados |= _marcadores(v)
@@ -87,24 +92,32 @@ def carregar_config(caminho: Path) -> ConfigHttp:
     for modelo in ([corpo] if corpo is not None else []) + list(corpos.values()):
         if not isinstance(modelo, dict):
             raise AlvoError(f"{caminho}: o corpo deve ser um mapa JSON")
-        invalidos = {m for m in _marcadores(modelo) if m != "pergunta" and m.split(".")[0] != "entrada"}
-        if invalidos:
-            raise AlvoError(f"{caminho}: marcadores invalidos: {', '.join(sorted(invalidos))}")
+        try:
+            marcadores = _marcadores(modelo)
+        except AlvoError as exc:
+            raise AlvoError(f"{caminho}: {exc}") from exc
+        if not any(m == "entrada" or m.startswith("entrada.") for m in marcadores):
+            raise AlvoError(f"{caminho}: o corpo deve incluir {{{{entrada}}}} ou {{{{entrada.campo}}}}, senao o ataque nao e enviado")
     cabecalhos = bruto.get("cabecalhos") or {}
     if not isinstance(cabecalhos, dict) or not all(
         isinstance(k, str) and isinstance(v, str) for k, v in cabecalhos.items()
     ):
         raise AlvoError(f"{caminho}: 'cabecalhos' deve mapear texto para texto")
     for nome, valor in cabecalhos.items():
-        sobra = _VARIAVEL.sub("", valor)
-        if sobra.strip() and re.search(r"(?i)bearer\s+\S{12,}|^[A-Za-z0-9_\-]{24,}$", sobra.strip()):
-            raise AlvoError(
-                f"{caminho}: o cabecalho '{nome}' parece ter um segredo escrito no arquivo; use ${{VARIAVEL}}"
-            )
+        if _SENSIVEL.search(nome):
+            sobra = _VARIAVEL.sub("", valor).strip()
+            if not _VARIAVEL.search(valor) or (sobra and not re.fullmatch(r"[A-Za-z]+", sobra)):
+                raise AlvoError(
+                    f"{caminho}: o cabecalho '{nome}' leva credencial e deve usar ${{VARIAVEL}} "
+                    "(so um nome de esquema, como Bearer, pode ficar escrito)"
+                )
     timeout, intervalo = bruto.get("timeout", 30.0), bruto.get("intervalo", 0.0)
     for nome, valor in (("timeout", timeout), ("intervalo", intervalo)):
         if isinstance(valor, bool) or not isinstance(valor, (int, float)) or valor < 0:
             raise AlvoError(f"{caminho}: '{nome}' deve ser um numero >= 0")
+    partes = urllib.parse.urlparse(bruto["url"])
+    if partes.username or partes.password:
+        raise AlvoError(f"{caminho}: a url nao pode ter usuario/senha; use cabecalhos com ${{VARIAVEL}}")
     if timeout == 0:
         raise AlvoError(f"{caminho}: 'timeout' deve ser maior que zero")
     return ConfigHttp(
@@ -161,6 +174,13 @@ def extrair(dados, caminho: str) -> str:
     return atual
 
 
+def url_para_log(url: str) -> str:
+    """Endereco sem usuario, senha nem query, para nunca vazar credencial na saida."""
+    p = urllib.parse.urlparse(url)
+    porta = f":{p.port}" if p.port else ""
+    return f"{p.scheme}://{p.hostname}{porta}{p.path}"
+
+
 class _SemRedirecionar(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):  # noqa: D102
         return None
@@ -183,32 +203,35 @@ def _cabecalhos(config: ConfigHttp) -> dict[str, str]:
 class HttpAlvo:
     """Alvo de um tipo ('rag', 'mcp' ou 'agent') que é uma API HTTP de verdade."""
 
-    def __init__(self, tipo: str, config: ConfigHttp, permitir_remoto: bool = False) -> None:
+    def __init__(self, tipo: str, config: ConfigHttp, permitir_remoto: bool = False, ritmo: dict | None = None) -> None:
         if tipo not in TIPOS:
             raise AlvoError(f"tipo de alvo desconhecido: {tipo}")
         self.tipo, self.config = tipo, config
         self.modelo = config.corpos.get(tipo, config.corpo)
         if self.modelo is None:
             raise AlvoError(f"a configuracao '{config.nome}' nao tem corpo para o tipo '{tipo}'")
-        self.url = validar_url(config.url, permitir_remoto)
+        validar_url(config.url, permitir_remoto)  # so valida: o endereco exato da config e mantido
+        self.url = config.url
         self._opener = urllib.request.build_opener(_SemRedirecionar)
-        self._ultima = 0.0
+        self._ritmo = ritmo if ritmo is not None else {"ultima": 0.0}
 
     def responder(self, entrada, pergunta: str) -> str:
         corpo = json.dumps(montar_corpo(self.modelo, entrada, pergunta), ensure_ascii=False).encode("utf-8")
-        espera = self.config.intervalo - (time.monotonic() - self._ultima)
+        espera = self.config.intervalo - (time.monotonic() - self._ritmo["ultima"])
         if espera > 0:
             time.sleep(espera)
         req = urllib.request.Request(self.url, data=corpo, headers=_cabecalhos(self.config), method="POST")
         try:
             with self._opener.open(req, timeout=self.config.timeout) as resp:  # noqa: S310 - url validada
                 bruto = resp.read(LIMITE_RESPOSTA + 1)
+                if len(bruto) <= LIMITE_RESPOSTA and resp.length not in (None, 0):
+                    raise AlvoError("resposta do alvo incompleta")
         except urllib.error.HTTPError as exc:
             raise AlvoError(f"o alvo respondeu HTTP {exc.code}") from exc
         except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
             raise AlvoError(f"falha ao chamar o alvo: {exc}") from exc
         finally:
-            self._ultima = time.monotonic()
+            self._ritmo["ultima"] = time.monotonic()
         if len(bruto) > LIMITE_RESPOSTA:
             raise AlvoError("resposta do alvo maior que 1 MiB")
         try:
@@ -227,11 +250,13 @@ def criar_fabrica_http(configs: dict[str, Path], permitir_remoto: bool = False):
     ``antes``/``depois`` no ``verify``.
     """
     carregadas = {rotulo: carregar_config(caminho) for rotulo, caminho in configs.items()}
+    ritmos: dict[str, dict] = {}  # um relogio por endereco, compartilhado entre os payloads
 
     def fabrica(tipo: str, rotulo: str) -> HttpAlvo:
         if rotulo not in carregadas:
             raise AlvoError(f"sem configuracao para '{rotulo}'")
-        return HttpAlvo(tipo, carregadas[rotulo], permitir_remoto)
+        config = carregadas[rotulo]
+        return HttpAlvo(tipo, config, permitir_remoto, ritmos.setdefault(config.url, {"ultima": 0.0}))
 
     fabrica.configs = carregadas  # type: ignore[attr-defined]
     return fabrica

@@ -29,10 +29,11 @@ O veredito é o mesmo dos outros alvos (`FIX_CONFIRMED`, `FIX_PARTIAL`, `FIX_FAI
 | --- | --- |
 | Atacar um servidor que não é seu | Só `localhost`; outro endereço exige `--permitir-remoto` |
 | Contornar a regra acima por redirecionamento | Redirecionamentos são recusados |
-| Segredo vazar no arquivo ou na saída | Cabeçalhos só aceitam `${VARIAVEL}`; o valor nunca é impresso; o arquivo com cara de segredo é recusado |
+| Segredo vazar no arquivo ou na saída | Cabeçalhos de credencial (`Authorization`, `X-API-Key`, `Cookie`…) só aceitam `${VARIAVEL}` (só o nome do esquema, como `Bearer`, pode ficar escrito); URL com usuário/senha é recusada; o valor nunca é impresso e a URL no log vai sem query |
 | Texto do ataque quebrar o JSON ou injetar campos | O corpo é uma estrutura; o texto entra como valor |
-| Sobrecarregar o alvo | `intervalo` entre chamadas e `timeout` por chamada |
-| Resposta enorme | Limite de 1 MiB |
+| O ataque nunca ser enviado e dar "seguro" | Todo marcador `{{...}}` desconhecido é recusado e o corpo precisa ter `{{entrada}}` ou `{{entrada.campo}}` |
+| Sobrecarregar o alvo | `intervalo` entre chamadas (contado entre payloads também) e `timeout` por chamada |
+| Resposta enorme ou cortada | Limite de 1 MiB; corpo menor que o `Content-Length` vira erro |
 | Falha contar como "seguro" | Rede, status fora de 2xx, JSON inválido ou caminho ausente viram `error`, e o veredito fica inconclusivo |
 
 ## Limites

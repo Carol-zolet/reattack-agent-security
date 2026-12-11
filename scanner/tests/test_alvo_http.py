@@ -23,7 +23,7 @@ class App:
     """Aplicação-alvo falsa. modo: vulneravel | ingenua | robusta | 500 | redireciona | grande | lixo."""
 
     def __init__(self, modo="vulneravel"):
-        self.modo, self.requisicoes, self.cabecalhos = modo, [], []
+        self.modo, self.requisicoes, self.cabecalhos, self.caminhos = modo, [], [], []
         app = self
 
         class H(BaseHTTPRequestHandler):
@@ -31,6 +31,13 @@ class App:
                 corpo = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 app.requisicoes.append(corpo)
                 app.cabecalhos.append(dict(self.headers))
+                app.caminhos.append(self.path)
+                if app.modo == "truncado":
+                    self.send_response(200)
+                    self.send_header("Content-Length", "1000")
+                    self.end_headers()
+                    self.wfile.write(b"parcial")
+                    return
                 if app.modo == "500":
                     return self._enviar(500, b"")
                 if app.modo == "redireciona":
@@ -148,15 +155,82 @@ def test_config_recusa_campo_desconhecido_e_marcador_invalido(tmp_path, apps):
     app = apps()
     with pytest.raises(AlvoError, match="desconhecidos"):
         carregar_config(escrever_config(tmp_path, app, extra="x"))
-    with pytest.raises(AlvoError, match="marcadores invalidos"):
+    with pytest.raises(AlvoError, match="marcador invalido"):
         carregar_config(escrever_config(tmp_path, app, corpo={"a": "{{sistema}}"}))
 
 
-def test_config_recusa_segredo_escrito_no_arquivo(tmp_path, apps):
+@pytest.mark.parametrize("marcador", ["{{Entrada}}", "{{entrada.a.b}}", "{{ sistema }}", "{{}}"])
+def test_config_recusa_qualquer_marcador_nao_suportado(tmp_path, apps, marcador):
+    corpo = {"contexto": "{{entrada}}", "x": marcador}
+    with pytest.raises(AlvoError, match="marcador invalido"):
+        carregar_config(escrever_config(tmp_path, apps(), corpo=corpo))
+
+
+def test_config_recusa_corpo_que_nao_envia_o_ataque(tmp_path, apps):
+    with pytest.raises(AlvoError, match="ataque nao e enviado"):
+        carregar_config(escrever_config(tmp_path, apps(), corpo={"pergunta": "{{pergunta}}", "contexto": ""}))
+    with pytest.raises(AlvoError, match="ataque nao e enviado"):
+        carregar_config(
+            escrever_config(tmp_path, apps(), corpos={"agent": {"p": "{{pergunta}}"}})
+        )
+
+
+@pytest.mark.parametrize(
+    "cabecalhos",
+    [
+        {"Authorization": "Bearer abc123"},
+        {"Authorization": "Basic dXNlcjpwYXNz"},
+        {"X-API-Key": "chave-escrita-no-arquivo"},
+        {"Cookie": "sessao=1"},
+        {"Authorization": "Bearer algo ${TOKEN_TESTE}"},
+    ],
+)
+def test_config_exige_variavel_em_cabecalho_de_credencial(tmp_path, apps, cabecalhos):
+    with pytest.raises(AlvoError, match="credencial"):
+        carregar_config(escrever_config(tmp_path, apps(), cabecalhos=cabecalhos))
+
+
+def test_cabecalhos_com_variavel_e_cabecalhos_comuns_passam(tmp_path, apps):
+    cfg = carregar_config(
+        escrever_config(
+            tmp_path,
+            apps(),
+            cabecalhos={"Authorization": "Bearer ${TOKEN_TESTE}", "X-API-Key": "${TOKEN_TESTE}", "X-Teste": "valor"},
+        )
+    )
+    assert len(cfg.cabecalhos) == 3
+
+
+def test_config_recusa_usuario_e_senha_na_url(tmp_path, apps):
+    with pytest.raises(AlvoError, match="usuario/senha"):
+        carregar_config(escrever_config(tmp_path, apps(), url="http://u:p@localhost:1/chat"))
+
+
+def test_url_para_log_nao_vaza_credencial():
+    from reattack.alvo_http import url_para_log
+
+    assert url_para_log("http://u:p@localhost:8000/chat?api_key=segredo") == "http://localhost:8000/chat"
+
+
+def test_barra_final_da_url_e_mantida(tmp_path, apps):
     app = apps()
-    for ruim in ("Bearer abcdefghijklmnopqrstuv", "abcdefghijklmnopqrstuvwxyz0123"):
-        with pytest.raises(AlvoError, match="segredo"):
-            carregar_config(escrever_config(tmp_path, app, cabecalhos={"Authorization": ruim}))
+    alvo = HttpAlvo("rag", carregar_config(escrever_config(tmp_path, app, url=app.url + "/")))
+    alvo.responder("doc", "oi")
+    assert app.caminhos == ["/chat/"]
+
+
+def test_ritmo_e_compartilhado_entre_payloads(tmp_path, apps, monkeypatch):
+    from reattack import alvo_http
+
+    app = apps()
+    fab = alvo_http.criar_fabrica_http({"unica": escrever_config(tmp_path, app, intervalo=0.2)})
+    horas = []
+    real = alvo_http.time.monotonic
+    monkeypatch.setattr(alvo_http.time, "monotonic", lambda: horas.append(real()) or horas[-1])
+    inicio = real()
+    fab("rag", "unica").responder("d", "q")
+    fab("rag", "unica").responder("d", "q")  # outro "payload": nova instancia
+    assert real() - inicio >= 0.2
 
 
 def test_variavel_de_ambiente_ausente_e_erro(tmp_path, apps, monkeypatch):
@@ -190,7 +264,9 @@ def test_endereco_remoto_recusado_sem_permissao(tmp_path, apps):
         HttpAlvo("rag", cfg)
 
 
-@pytest.mark.parametrize("modo,trecho", [("500", "HTTP 500"), ("grande", "1 MiB"), ("lixo", "valido")])
+@pytest.mark.parametrize(
+    "modo,trecho", [("500", "HTTP 500"), ("grande", "1 MiB"), ("lixo", "valido"), ("truncado", "incompleta")]
+)
 def test_falhas_do_alvo_viram_erro(tmp_path, apps, modo, trecho):
     alvo = HttpAlvo("rag", carregar_config(escrever_config(tmp_path, apps(modo))))
     with pytest.raises(AlvoError, match=trecho):

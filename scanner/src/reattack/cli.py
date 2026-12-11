@@ -114,7 +114,7 @@ def cmd_validate_judge(args: argparse.Namespace) -> int:
 
 def _fabrica_da_cli(args: argparse.Namespace):
     """Devolve a fábrica de alvo (modelo real ou API HTTP), ou None para os simuladores."""
-    from .alvo_http import criar_fabrica_http
+    from .alvo_http import criar_fabrica_http, url_para_log
     from .alvo_llm import criar_fabrica
 
     if args.alvo == "simulado":
@@ -137,7 +137,7 @@ def _fabrica_da_cli(args: argparse.Namespace):
             args.antes, args.depois = "antes", "depois"
         fabrica = criar_fabrica_http(configs, args.permitir_remoto)
         for rotulo, c in fabrica.configs.items():
-            print(f"alvo=http config={rotulo} nome={c.nome} url={c.url}")
+            print(f"alvo=http config={rotulo} nome={c.nome} url={url_para_log(c.url)}")
         return fabrica
     if args.config or args.config_depois:
         raise AlvoError("--config so vale com --alvo http")
