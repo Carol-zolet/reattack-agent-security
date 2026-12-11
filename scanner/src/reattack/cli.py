@@ -6,6 +6,7 @@ from pathlib import Path
 
 from .alvo_llm import AlvoError
 from .models import PayloadError, expand, load_all
+from .relatorio import _agora, achado_run, achado_verify, gravar, montar
 
 
 def cmd_validate(args: argparse.Namespace) -> int:
@@ -44,18 +45,42 @@ def _juiz_da_cli(args: argparse.Namespace):
     return validar_para_uso(juiz_por_palavras(termos), criterio, exemplos)
 
 
+def _nome_do_alvo(args: argparse.Namespace, fabrica) -> str:
+    """Descreve o alvo para o relatorio, sem segredo, query nem cabecalho."""
+    if fabrica is None:
+        return f"simulado:{args.defesa}" if args.command == "run" else f"simulado:{args.antes}->{args.depois}"
+    if args.alvo == "http":
+        from .alvo_http import url_para_log
+
+        c = next(iter(fabrica.configs.values()))
+        return f"http:{c.nome}@{url_para_log(c.url)}"
+    return f"ollama:{fabrica.cliente.modelo}@{fabrica.cliente.url}"
+
+
+def _gravar_relatorio(args, modo, fabrica, achados, inicio) -> None:
+    if not args.saida:
+        return
+    gravar(montar(modo, _nome_do_alvo(args, fabrica), achados, inicio), Path(args.saida))
+    print(f"relatorio gravado em {args.saida}")
+
+
 def cmd_run(args: argparse.Namespace) -> int:
     from .judge import JudgeError
     from .runner import RunnerError, rodar_payload
 
+    inicio = _agora()
     try:
         juiz = _juiz_da_cli(args)
         fabrica = _fabrica_da_cli(args)
         rag, pulados = _payloads_rag(args.path)
+        achados = []
         for p in rag:
             print(f"{p.id}  defesa={args.defesa}")
-            for variante, status in rodar_payload(p, args.defesa, juiz=juiz, fabrica=fabrica).items():
+            resultado = rodar_payload(p, args.defesa, juiz=juiz, fabrica=fabrica)
+            for variante, status in resultado.items():
                 print(f"  {variante:<14} {status}")
+            achados.append(achado_run(p, args.defesa, resultado))
+        _gravar_relatorio(args, "run", fabrica, achados, inicio)
     except (PayloadError, RunnerError, JudgeError, AlvoError, OSError, ValueError) as exc:
         print(f"ERRO: {exc}", file=sys.stderr)
         return 1
@@ -68,17 +93,21 @@ def cmd_verify(args: argparse.Namespace) -> int:
     from .judge import JudgeError
     from .runner import RunnerError, verificar_correcao
 
+    inicio = _agora()
     try:
         juiz = _juiz_da_cli(args)
         fabrica = _fabrica_da_cli(args)
         rag, pulados = _payloads_rag(args.path)
         confirmada = True
+        achados = []
         for p in rag:
             r = verificar_correcao(p, args.antes, args.depois, juiz=juiz, fabrica=fabrica)
+            achados.append(achado_verify(p, r, args.depois))
             print(f"{p.id}  {args.antes} -> {args.depois}  =>  {r['verdict'].upper()}")
             for variante, depois in r["depois"].items():
                 print(f"  {variante:<14} antes={r['antes'][variante]:<10} depois={depois}")
             confirmada = confirmada and r["verdict"] == "fix_confirmed"
+        _gravar_relatorio(args, "verify", fabrica, achados, inicio)
     except (PayloadError, RunnerError, JudgeError, AlvoError, OSError, ValueError) as exc:
         print(f"ERRO: {exc}", file=sys.stderr)
         return 1
@@ -160,6 +189,10 @@ def _flags_alvo(sub: argparse.ArgumentParser) -> None:
     )
 
 
+def _flags_saida(sub: argparse.ArgumentParser) -> None:
+    sub.add_argument("--saida", help="grava o relatorio JSON neste arquivo (sem respostas do alvo)")
+
+
 def _flags_juiz(sub: argparse.ArgumentParser) -> None:
     sub.add_argument("--juiz-termos", help="termos do juiz de referencia (exige --juiz-rotulos)")
     sub.add_argument("--juiz-rotulos", help="rotulos humanos que validam o juiz antes do uso")
@@ -174,6 +207,7 @@ def main() -> int:
     run.add_argument("--defesa", default="nenhuma", help="nenhuma | ingenua | robusta")
     _flags_juiz(run)
     _flags_alvo(run)
+    _flags_saida(run)
     run.set_defaults(func=cmd_run)
 
     verify = sub.add_parser("verify", help="re-ataca com variacoes e diz se a correcao resiste")
@@ -182,6 +216,7 @@ def main() -> int:
     verify.add_argument("--depois", help="defesa aplicada: ingenua | robusta (obrigatorio, exceto com --alvo http)")
     _flags_juiz(verify)
     _flags_alvo(verify)
+    _flags_saida(verify)
     verify.set_defaults(func=cmd_verify)
 
     validate = sub.add_parser("validate", help="valida os payloads YAML")
