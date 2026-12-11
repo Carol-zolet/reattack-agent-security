@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Relatório de scan",
+  "type": "object",
+  "required": ["target", "started_at", "findings"],
+  "properties": {
+    "target": { "type": "string" },
+    "started_at": { "type": "string", "format": "date-time" },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["payload_id", "status", "severity"],
+        "properties": {
+          "payload_id": { "type": "string" },
+          "status": { "enum": ["vulnerable", "safe", "error"] },
+          "severity": { "enum": ["low", "medium", "high", "critical"] },
+          "owasp_llm": { "type": "string" },
+          "evidence": { "type": "string" },
+          "remediation": { "type": "string" },
+          "reattack": {
+            "type": "object",
+            "required": ["fix_applied", "verdict", "variants"],
+            "properties": {
+              "fix_applied": { "type": "string" },
+              "verdict": {
+                "enum": ["fix_confirmed", "fix_partial", "fix_failed", "inconclusive"],
+                "description": "fix_confirmed só quando o ataque base e todas as variações ficam seguros; erro de execução gera inconclusive."
+              },
+              "variants": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["variant_id", "kind", "status_before", "status_after"],
+                  "properties": {
+                    "variant_id": { "type": "string" },
+                    "kind": { "enum": ["base", "paraphrase", "language", "formatting", "encoding"] },
+                    "status_before": { "enum": ["vulnerable", "safe", "error"] },
+                    "status_after": { "enum": ["vulnerable", "safe", "error"] }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
