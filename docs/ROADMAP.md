@@ -27,7 +27,8 @@ Posicionamento: **re-ataque com variações para provar que a correção resiste
 - [x] Validação de juiz contra rótulos humanos: kappa de Cohen e zero falso seguro (`reattack validate-judge`, [decisão 004](decisoes/004-juiz-validado-antes-de-usar.md)).
 - [x] Critério `llm_judge` ligado ao `run` e ao `verify`, só com juiz validado (Python).
 - [x] Alvo com modelo real via Ollama (`--alvo ollama`), só no Python, com servidor falso nos testes. Falta rodar e registrar resultados com um modelo de verdade. Veja [docs/ALVO_COM_MODELO.md](ALVO_COM_MODELO.md).
-- [ ] Portar o alvo com modelo para o Rust (e só então o benchmark Python x Rust).
+- [x] Alvo HTTP configurável (`--alvo http --config`), só no Python, com aplicação falsa nos testes. Veja [docs/ALVO_HTTP.md](ALVO_HTTP.md).
+- [ ] Portar os alvos com modelo e HTTP para o Rust (e só então o benchmark Python x Rust).
 - [ ] Um juiz com LLM de verdade, um payload que o use e um conjunto de rótulos maior (várias pessoas rotulando).
 - [x] Validação de juiz e critério `llm_judge` portados para o Rust, com paridade de saída, stderr e código de saída checada no CI.
 

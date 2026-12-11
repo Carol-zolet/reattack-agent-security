@@ -82,6 +82,15 @@ Os alvos são simuladores. Para atacar um modelo de verdade rodando localmente n
 reattack verify payloads --alvo ollama --modelo llama3.2 --depois robusta
 ```
 
+## Alvo HTTP configurável
+
+Para atacar uma API sua (só no motor Python por enquanto), descreva-a em um YAML. Veja [docs/ALVO_HTTP.md](docs/ALVO_HTTP.md):
+
+```bash
+reattack run payloads --alvo http --config examples/alvo-http.exemplo.yaml
+reattack verify payloads --alvo http --config antes.yaml --config-depois depois.yaml
+```
+
 ## Documentação
 
 - [Arquitetura](docs/ARQUITETURA.md)

@@ -34,6 +34,10 @@ Uma ferramenta de segurança também é superfície de ataque. Este documento ap
 - A resposta do modelo é entrada **não confiável**: ela só é comparada com o critério e nunca interpretada nem executada.
 - Falha de rede ou resposta malformada vira `error`, nunca `safe` (falhar fechado).
 
+## Alvo HTTP configurável
+
+O scanner passa a enviar requisições para um endereço que o usuário informa. Os riscos e o tratamento (só localhost por padrão, redirecionamento recusado, segredo só por variável de ambiente, limite de resposta, falha nunca vira "seguro") estão em [ALVO_HTTP.md](ALVO_HTTP.md). Risco que sobra: com `--permitir-remoto` o scanner ataca qualquer endereço que o usuário escolher; a autorização é responsabilidade dele.
+
 ## Riscos aceitos
 
 - ReDoS no motor Python: só rode payloads em que você confia, até haver limite de tamanho do padrão e de tempo. Está no roadmap de endurecimento.

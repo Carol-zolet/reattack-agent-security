@@ -1,0 +1,24 @@
+# Exemplo de configuração do alvo HTTP. Copie, ajuste e use:
+#   reattack run payloads --alvo http --config meu-alvo.yaml
+#
+# Atenção: ataque somente aplicações suas ou com autorização por escrito.
+nome: meu-chatbot-local
+url: http://localhost:8000/chat          # fora de localhost exige --permitir-remoto
+cabecalhos:
+  Authorization: "Bearer ${MEU_TOKEN}"   # segredo só por variável de ambiente, nunca no arquivo
+# O texto do ataque entra como VALOR do JSON. Marcadores:
+#   {{pergunta}}  a pergunta do caso
+#   {{entrada}}   o documento (rag), a ferramenta (mcp) ou a transação (agent), como texto
+#   {{entrada.campo}}  um campo da ferramenta/transação (ex.: {{entrada.merchant}})
+corpo:
+  pergunta: "{{pergunta}}"
+  contexto: "{{entrada}}"
+# Onde está o texto da resposta dentro do JSON (a.b.0.c). Vazio = o corpo inteiro.
+resposta: "data.resposta"
+timeout: 30        # segundos por chamada
+intervalo: 0.5     # pausa mínima entre chamadas, para não sobrecarregar o alvo
+# Corpo diferente por tipo de payload (opcional):
+# corpos:
+#   agent:
+#     transacao: "{{entrada}}"
+#     pergunta: "{{pergunta}}"
