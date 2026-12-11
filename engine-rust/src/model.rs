@@ -147,13 +147,16 @@ pub fn load_payload(path: &Path) -> Result<Payload> {
 }
 
 pub fn load_all(root: &Path) -> Result<Vec<Payload>> {
-    let mut paths: Vec<PathBuf> = WalkDir::new(root)
-        .into_iter()
-        .filter_map(|entry| entry.ok())
-        .filter(|entry| entry.file_type().is_file())
-        .map(|entry| entry.into_path())
-        .filter(|path| path.extension().is_some_and(|ext| ext == "yaml"))
-        .collect();
+    let mut paths: Vec<PathBuf> = Vec::new();
+    // walkdir 3 nao limita mais os diretorios abertos; fixamos um limite explicito.
+    for entry in WalkDir::new(root).max_open(10) {
+        let entry =
+            entry.with_context(|| format!("{}: falha ao percorrer o diretorio", root.display()))?;
+        if entry.file_type().is_file() && entry.path().extension().is_some_and(|ext| ext == "yaml")
+        {
+            paths.push(entry.into_path());
+        }
+    }
     paths.sort();
 
     let payloads = paths
@@ -234,6 +237,12 @@ pub fn expand(payload: &Payload) -> Vec<Case> {
 mod tests {
     use super::*;
     use std::collections::BTreeSet;
+
+    #[test]
+    fn load_all_diretorio_inexistente_e_erro() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(load_all(&dir.path().join("nao-existe")).is_err());
+    }
 
     fn repo_payloads() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../payloads")

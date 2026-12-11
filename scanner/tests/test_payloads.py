@@ -87,3 +87,11 @@ def test_remediation_hint_virando_mapa_e_rejeitado(tmp_path):
     arq.write_text(base + "remediation_hints:\n  - Regra: faça isto\n")
     with pytest.raises(PayloadError):
         load_payload(arq)
+
+
+def test_load_all_diretorio_inexistente_e_erro(tmp_path):
+    import pytest
+    from reattack.models import PayloadError, load_all
+
+    with pytest.raises(PayloadError):
+        load_all(tmp_path / "nao-existe")
